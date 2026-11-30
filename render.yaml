@@ -13,5 +13,5 @@ services:
         value: production
       - key: TELEGRAM_BOT_TOKEN
         sync: false   # Set manually in Render dashboard
-      - key: AICREDITS_API_KEY
+      - key: BYNARA_API_KEY
         sync: false   # Set manually in Render dashboard
