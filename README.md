@@ -23,7 +23,7 @@ git push -u origin main
    - **Region:** Singapore (India ke liye fast)
 5. **Environment Variables** mein ye set karo:
    - `TELEGRAM_BOT_TOKEN` = apna bot token
-   - `AICREDITS_API_KEY` = aicredits.in ka API key
+   - `BYNARA_API_KEY` = BynaraRouter API key
    - `PORT` = `10000`
 
 ### 3. Deploy!
@@ -34,7 +34,7 @@ Render automatically deploy karega. Bot 1-2 min mein live ho jayega.
 | Variable | Description |
 |----------|-------------|
 | `TELEGRAM_BOT_TOKEN` | @BotFather se liya hua token |
-| `AICREDITS_API_KEY` | aicredits.in ka API key |
+| `AICREDITS_API_KEY` | BynaraRouter ka API key |
 | `PORT` | Server port (Render pe 10000) |
 
 ## Notes
