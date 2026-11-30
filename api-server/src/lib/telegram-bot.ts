@@ -95,7 +95,9 @@ export function startTelegramBot(): TelegramBot {
               `⚠️ API rate limit aa gayi!\n\n` +
               `✅ ${i} pages process ho gayi (${runningQNum - 1} questions).\n` +
               `❌ ${images.length - i} pages baaki hain.\n\n` +
-              `🕐 Thodi der baad dobara same PDF bhejo.`
+              `🔁 Automatic retry bhi complete ho gayi.
+` +
+              `🕐 Limit reset hone ke baad PDF dobara bhejo. Re-upload page 1 se start hoga.`
             );
             break;
           }
