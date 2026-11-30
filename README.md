@@ -34,7 +34,7 @@ Render automatically deploy karega. Bot 1-2 min mein live ho jayega.
 | Variable | Description |
 |----------|-------------|
 | `TELEGRAM_BOT_TOKEN` | @BotFather se liya hua token |
-| `AICREDITS_API_KEY` | BynaraRouter ka API key |
+| `BYNARA_API_KEY` | BynaraRouter API key (server-side secret) |
 | `PORT` | Server port (Render pe 10000) |
 
 ## Notes
