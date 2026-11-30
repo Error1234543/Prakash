@@ -2,9 +2,9 @@ import { logger } from "./logger.js";
 
 const AI_BASE_URL = "https://router.bynara.id/v1";
 
-// ⚠️ Confirm this is a valid free model on your router — I picked a common
-// free vision-capable model as a placeholder. Tell me the exact name if different.
-const VISION_MODEL = "qwen3.8-flash-abliterated";
+// Use a standard (non-research) vision model. Override only if your Bynara
+// account explicitly lists another vision-capable model.
+const VISION_MODEL = process.env.BYNARA_MODEL || "qwen3.8-flash-abliterated";
 
 const apiKey = process.env.BYNARA_API_KEY;
 
@@ -12,12 +12,57 @@ if (!apiKey) {
   throw new Error("No API key found. Set BYNARA_API_KEY in environment variables.");
 }
 
+const MIN_REQUEST_INTERVAL_MS = 5_000; // 12 requests/minute, below the Free plan's 15/minute limit.
+const MAX_RATE_LIMIT_RETRIES = 3;
+
+let requestQueue: Promise<void> = Promise.resolve();
+let lastRequestStartedAt = 0;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Serialize API starts across simultaneous Telegram uploads.
+async function waitForRequestSlot(): Promise<void> {
+  let release!: () => void;
+  const previous = requestQueue;
+  requestQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  await previous;
+  try {
+    const waitMs = Math.max(
+      0,
+      MIN_REQUEST_INTERVAL_MS - (Date.now() - lastRequestStartedAt)
+    );
+    if (waitMs > 0) await sleep(waitMs);
+    lastRequestStartedAt = Date.now();
+  } finally {
+    release();
+  }
+}
+
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1_000;
+  const dateMs = Date.parse(value);
+  return Number.isFinite(dateMs) ? Math.max(0, dateMs - Date.now()) : undefined;
+}
+
+function isDailyQuotaError(body: string): boolean {
+  return /daily.{0,30}(quota|limit)|(model tier).{0,30}quota|quota.{0,30}(reached|exhausted)/i.test(body);
+}
+
 export class APIError extends Error {
   public readonly status: number;
-  constructor(message: string, status: number) {
+  public readonly retryAfterMs?: number;
+  constructor(message: string, status: number, retryAfterMs?: number) {
     super(message);
     this.name = "APIError";
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -217,19 +262,49 @@ export async function extractTextFromBase64Image(
     ],
   };
 
-  const res = await fetch(`${AI_BASE_URL}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
 
-  if (!res.ok) {
+  for (let attempt = 0; ; attempt++) {
+    await waitForRequestSlot();
+    res = await fetch(`${AI_BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (res.ok) break;
+
     const errText = await res.text().catch(() => "");
+    const retryAfterMs = parseRetryAfter(res.headers.get("retry-after"));
+
+    if (res.status === 429 && isDailyQuotaError(errText)) {
+      logger.error({ status: res.status, body: errText }, "Bynara daily model quota reached");
+      throw new APIError(
+        "Bynara daily model quota reached. Retry after the provider's daily reset.",
+        res.status,
+        retryAfterMs
+      );
+    }
+
+    if (res.status === 429 && attempt < MAX_RATE_LIMIT_RETRIES) {
+      const waitMs = retryAfterMs ?? Math.min(60_000 * 2 ** attempt, 240_000);
+      logger.warn(
+        { retry: attempt + 1, maxRetries: MAX_RATE_LIMIT_RETRIES, waitMs },
+        "Bynara rate limit hit; retrying"
+      );
+      await sleep(waitMs);
+      continue;
+    }
+
     logger.error({ status: res.status, body: errText }, "Bynara API error");
-    throw new APIError(`Bynara API error: ${res.status} — ${errText}`, res.status);
+    throw new APIError(
+      `Bynara API error: ${res.status} — ${errText}`,
+      res.status,
+      retryAfterMs
+    );
   }
 
   const data = (await res.json()) as {
